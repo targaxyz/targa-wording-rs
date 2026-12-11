@@ -180,7 +180,7 @@ fn read<'a>(field: Option<&'a str>, text: &str) -> Part<'a> {
             end,
         }));
     }
-    let short = words.len() <= SHORT;
+    let short = words.len() <= SHORT; // narrowed in `outcomes` to short inputs
     let quotes = quoted(&unmasked.text);
     let hits = hits
         .into_iter()
@@ -289,6 +289,8 @@ fn outcomes(parts: &[Part<'_>]) -> (Vec<Outcome>, Vec<(usize, i32)>) {
     let matcher = Matcher::get();
     let rules = &matcher.rules;
     // Positions in different parts never overlap: shift them apart.
+    // The short-text point goes only to an input that is short as a whole.
+    let whole_short = parts.iter().all(|p| p.short) && parts.iter().filter(|p| !p.hits.is_empty()).count() <= 1;
     let mut shifted: Vec<(Hit, bool, bool)> = Vec::new(); // hit, quoted, short
     let mut offset = 0;
     for part in parts {
@@ -298,7 +300,7 @@ fn outcomes(parts: &[Part<'_>]) -> (Vec<Outcome>, Vec<(usize, i32)>) {
                 start: hit.start + offset,
                 end: hit.end + offset,
             };
-            shifted.push((hit, inside, part.short));
+            shifted.push((hit, inside, whole_short));
         }
         offset += part.unmasked.text.len() + 1;
     }

@@ -15,14 +15,34 @@ use std::sync::OnceLock;
 use targa_unmask::{unmask, Options};
 
 use crate::rules::{Piece, Role, Rules, Term, GAP};
-use crate::token::{is_han, Token};
+use crate::token::Token;
 
 /// The rule files under `data/`, listed by the build script.
 static FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/data_files.rs"));
 
-/// How many words before a term are searched for a negation (two for
-/// Chinese, where each character is a word).
+/// How many words before a term are searched for a negation (three for
+/// Chinese too: 不需要转账 puts two characters between the negation and the
+/// term).
 const NEGATION_REACH: usize = 3;
+
+/// How far back, in words, a word like "never" is looked for.
+const SENTENCE_REACH: usize = 24;
+
+/// Words that deny the rest of their sentence.
+const NEVER: [&str; 12] = [
+    "never", "nunca", "jamás", "jamas", "jamais", "никогда", "nem", "ni", "ни", "nor", "neither", "nada",
+];
+
+/// Is the word at `i` a negation of the whole sentence: one of [`NEVER`],
+/// or 从不, 绝不, 决不, 不会, 不要 in Chinese?
+fn strong_negation(tokens: &[Token], i: usize) -> bool {
+    let text = tokens[i].text.as_str();
+    if NEVER.contains(&text) {
+        return true;
+    }
+    let next = tokens.get(i + 1).map(|t| t.text.as_str());
+    matches!((text, next), ("从" | "绝" | "决", Some("不")) | ("不", Some("会" | "要" | "收")))
+}
 
 /// The form rule words and text are compared in.
 pub(crate) fn unmask_options() -> Options {
@@ -178,21 +198,28 @@ impl Matcher {
     }
 
     /// Is the word at `at` denied by a negation just before it, in the same
-    /// clause?
+    /// clause? A plain negation reaches three words back. A word like
+    /// "never" denies the rest of its sentence, so a list of what someone
+    /// never does ("I never ask for your password or a code") reads as one
+    /// denial.
     fn negated(&self, tokens: &[Token], at: usize) -> bool {
-        let reach = if tokens[at].text.chars().any(is_han) {
-            2
-        } else {
-            NEGATION_REACH
-        };
         let mut i = at;
-        for _ in 0..reach {
-            if i == 0 || tokens[i].after_pause {
-                return false;
+        let mut steps = 0;
+        let mut in_clause = true;
+        while i > 0 && !tokens[i].after_break {
+            if tokens[i].after_pause {
+                in_clause = false;
             }
             i -= 1;
-            if self.negations.contains(&tokens[i].text) {
+            steps += 1;
+            if in_clause && steps <= NEGATION_REACH && self.negations.contains(&tokens[i].text) {
                 return true;
+            }
+            if strong_negation(tokens, i) {
+                return true;
+            }
+            if steps > SENTENCE_REACH {
+                break;
             }
         }
         false
@@ -314,6 +341,12 @@ const TLDS: &[&str] = &[
 
 /// The web addresses in unmasked text: "http://", "https://", "www." and
 /// "name.ending" with a known ending, as byte ranges. Linear.
+/// True when the word that starts at `i` follows an `@` in the same run of
+/// characters (the domain part of an email address).
+fn at_sign_before(bytes: &[u8], i: usize) -> bool {
+    bytes[..i].iter().rev().take_while(|b| !b.is_ascii_whitespace()).any(|&b| b == b'@')
+}
+
 pub(crate) fn links(text: &str) -> Vec<(usize, usize)> {
     let bytes = text.as_bytes();
     let host = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
@@ -338,7 +371,10 @@ pub(crate) fn links(text: &str) -> Vec<(usize, usize)> {
                 let ending = &text[dot + 1..end];
                 dot > i + 1 && TLDS.contains(&ending)
             }) || word.starts_with("www.");
-            if scheme || dotted {
+            // An email address or a member access in code is not a link.
+            let email = i > 0 && bytes[i - 1] == b'@' || bytes.get(end) == Some(&b'@');
+            let call = bytes.get(end) == Some(&b'(');
+            if (scheme || dotted) && !(email || call) && !(dotted && !scheme && at_sign_before(bytes, i)) {
                 let mut stop = end;
                 while stop < bytes.len() && rest(bytes[stop]) {
                     stop += 1;
@@ -412,7 +448,7 @@ mod tests {
     fn finds_links() {
         let text = "go to secure-login.example/x?y=1, or www.example.org. not e.g. or v1.2 or node.js";
         let found: Vec<&str> = links(text).into_iter().map(|(a, b)| &text[a..b]).collect();
-        assert_eq!(found, ["secure-login.example/x?y=1,", "www.example.org"]);
+        assert_eq!(found, ["secure-login.example/x?y=1", "www.example.org"]);
         assert!(links("").is_empty());
     }
 

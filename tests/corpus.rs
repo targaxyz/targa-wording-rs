@@ -9,7 +9,7 @@
 //! `cargo test --test corpus -- --nocapture` prints the rates and every miss.
 
 use serde_json::Value;
-use targa_wording::{find, Confidence, Finding};
+use targa_wording::{find, find_fields, Confidence, Finding, Options};
 
 fn load(path: &str) -> Vec<Value> {
     let path = format!("{}/tests/{path}", env!("CARGO_MANIFEST_DIR"));
@@ -117,4 +117,83 @@ fn by_language() {
             .count();
         println!("{lang}: found {found}/{} medium {medium}", scams.len());
     }
+}
+
+const PROFILE_FIELDS: [&str; 4] = ["display_name", "username", "headline", "bio"];
+
+fn profile_findings(entry: &Value) -> Vec<Finding> {
+    let p = &entry["profile"];
+    let fields: Vec<(&str, &str)> =
+        PROFILE_FIELDS.iter().filter_map(|&f| p[f].as_str().map(|t| (f, t))).collect();
+    find_fields(&fields, &Options::default())
+}
+
+/// Profiles: every scam profile of targa-testdata, and every honest one.
+#[test]
+fn profile_corpora() {
+    let verbose = std::env::var("QUIET").is_err();
+    for (scams, honest) in [("scam_profiles", "innocent_profiles"), ("scam_profiles_2", "innocent_profiles_2")] {
+        let scam_entries = load(&format!("profiles/{scams}.json"));
+        let (mut found, mut medium) = (0, 0);
+        for e in &scam_entries {
+            let f = profile_findings(e);
+            let counted: Vec<&Finding> = f.iter().filter(|f| !f.has_reason("quoted") && !f.has_reason("warning_context")).collect();
+            found += usize::from(!counted.is_empty());
+            let m = counted.iter().any(|f| f.confidence >= Confidence::Medium);
+            medium += usize::from(m);
+            if !m && verbose {
+                println!("PMISS {} {:?} => {}", e["id"], e["expect"], brief(&f));
+            }
+        }
+        let honest_entries = load(&format!("profiles/{honest}.json"));
+        let mut alarms = 0;
+        for e in &honest_entries {
+            let f = profile_findings(e);
+            if f.iter().any(|f| f.confidence >= Confidence::Medium) {
+                alarms += 1;
+                if verbose {
+                    println!("PALARM {} {} => {}", e["id"], e["profile"], brief(&f));
+                }
+            }
+        }
+        println!(
+            "{scams}: found {found}/{} medium or high {medium}; {honest}: medium or high {alarms}/{}",
+            scam_entries.len(),
+            honest_entries.len()
+        );
+        assert!(alarms * 100 <= honest_entries.len(), "{honest}: more than 1% flagged");
+    }
+}
+
+/// Plain honest lines of targa-testdata: prices, order numbers, links.
+#[test]
+fn honest_lines() {
+    let mut lines: Vec<String> = Vec::new();
+    for f in ["contacts_innocents", "contacts_innocents_2"] {
+        lines.extend(load(&format!("honest/{f}.json")).iter().map(|e| e["text"].as_str().unwrap().to_string()));
+    }
+    let links = {
+        let path = format!("{}/tests/honest/links_innocent.json", env!("CARGO_MANIFEST_DIR"));
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        v["lines"].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    lines.extend(links);
+    let mut alarms = 0;
+    for line in &lines {
+        let f = find(line);
+        if f.iter().any(|f| f.confidence >= Confidence::Medium) {
+            alarms += 1;
+            println!("LALARM {line} => {}", brief(&f));
+        }
+    }
+    println!("honest lines: {} medium or high {alarms}", lines.len());
+    assert!(alarms * 100 <= lines.len(), "more than 1% flagged");
+}
+
+/// The set-aside split: written before the rules, never used to make them.
+#[test]
+#[ignore = "measured once the rules are done"]
+fn setaside_corpus() {
+    let r = measure("setaside", std::env::var("QUIET").is_err());
+    assert!(r.honest_medium * 100 <= r.honest, "more than 1% honest flagged");
 }
