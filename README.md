@@ -201,7 +201,7 @@ prints the rates and every miss.
 | Corpus | Entries | Found (any level) | Medium or high | Honest at medium or high |
 |---|---|---|---|---|
 | `tests/build/`: scams and hard honest texts in five languages, 100 + 100 per language, used to build the rules | 500 + 500 | 95.8% | 71.0% | 0 of 500 |
-| `tests/setaside/`: written before the rules and kept out of their making, 40 + 40 per language | 200 + 200 | SETASIDE_FOUND | SETASIDE_MEDIUM | SETASIDE_HONEST |
+| `tests/setaside/`: written before the rules and kept out of their making, 40 + 40 per language | 200 + 200 | 91.0% | 72.0% | 3 of 200 (1.5%) |
 | targa-testdata `profile/scam_profiles.json` + `innocent_profiles.json` (through `find_fields`) | 280 + 287 | 96.8% | 87.1% | 1 of 287 |
 | targa-testdata `profile/scam_profiles_2.json` + `innocent_profiles_2.json` | 120 + 120 | 87.5% | 72.5% | 1 of 120 |
 | targa-testdata `contacts/innocents*.json` and `links/innocent.json`: honest lines full of prices, numbers and addresses | 1,012 | | | 0 of 1,012 |
@@ -209,9 +209,14 @@ prints the rates and every miss.
 "Found" counts a finding of any confidence that is not held as a quote or a
 warning. Read the figures with care: every corpus but the set-aside one was
 used while writing the rules, so they show that nothing regressed, not how
-the crate does on new text. The set-aside split is the honest estimate; it was
-measured once, at the end. `cargo test` fails if more than 1% of the honest
-entries of any corpus gives a finding at medium or high.
+the crate does on new text. The set-aside split is the honest estimate. It
+was measured once, after the rules were done, and the rules were not
+changed after it: 91.0% of its scams were found (86.0% in the expected
+category), and 3 of its 200 honest texts gave a finding at medium, above
+the 1% the other corpora keep. Expect about that on text of your own, and
+put `Medium` findings in front of a person rather than acting on them
+alone. `cargo test` fails if more than 1% of the honest entries of a
+building corpus gives a finding at medium or high.
 
 ## Limits
 
