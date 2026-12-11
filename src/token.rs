@@ -98,7 +98,9 @@ pub(crate) fn is_currency_sign(c: char) -> bool {
 
 /// Characters between two words that do not make a pause.
 fn is_quiet(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '\'' | '\u{2019}' | '-' | '\u{2010}' | '\u{2011}' | '%' | '/') || is_currency_sign(c)
+    c.is_whitespace()
+        || matches!(c, '\'' | '\u{2019}' | '-' | '\u{2010}' | '\u{2011}' | '%' | '/')
+        || is_currency_sign(c)
 }
 
 /// Does `rest` start with exactly three digits?
@@ -147,16 +149,16 @@ pub(crate) fn tokens(text: &str) -> Vec<Token> {
         if is_han(c) || is_emoji(c) {
             let end = at + c.len_utf8();
             out.push(Token {
-                    text: text[at..end].to_owned(),
-                    start: at,
-                    end,
-                    number: false,
-                    money: false,
-                    percent: false,
-                    mult: false,
-                    after_break: broken,
-                    after_pause: broken || paused,
-                });
+                text: text[at..end].to_owned(),
+                start: at,
+                end,
+                number: false,
+                money: false,
+                percent: false,
+                mult: false,
+                after_break: broken,
+                after_pause: broken || paused,
+            });
             broken = false;
             paused = false;
         } else if is_digit(c) {
@@ -184,16 +186,16 @@ pub(crate) fn tokens(text: &str) -> Vec<Token> {
             let mult = (x(glued_before) && lone(text[..at].chars().rev().nth(1)))
                 || (x(glued_after) && lone(text[end..].chars().nth(1)));
             out.push(Token {
-                    text: text[at..end].to_owned(),
-                    start: at,
-                    end,
-                    number: true,
-                    money: before.is_some_and(is_currency_sign) || after.is_some_and(is_currency_sign),
-                    percent: matches!(after, Some('%' | '％')),
-                    mult,
-                    after_break: broken,
-                    after_pause: broken || paused,
-                });
+                text: text[at..end].to_owned(),
+                start: at,
+                end,
+                number: true,
+                money: before.is_some_and(is_currency_sign) || after.is_some_and(is_currency_sign),
+                percent: matches!(after, Some('%' | '％')),
+                mult,
+                after_break: broken,
+                after_pause: broken || paused,
+            });
             broken = false;
             paused = false;
         } else if is_letter(c) {
@@ -211,16 +213,16 @@ pub(crate) fn tokens(text: &str) -> Vec<Token> {
                 continue;
             }
             out.push(Token {
-                    text: fold(&text[at..end]),
-                    start: at,
-                    end,
-                    number: false,
-                    money: false,
-                    percent: false,
-                    mult: false,
-                    after_break: broken,
-                    after_pause: broken || paused,
-                });
+                text: fold(&text[at..end]),
+                start: at,
+                end,
+                number: false,
+                money: false,
+                percent: false,
+                mult: false,
+                after_break: broken,
+                after_pause: broken || paused,
+            });
             broken = false;
             paused = false;
         } else if is_break(c) {
@@ -256,7 +258,11 @@ mod tests {
     #[test]
     fn marks_numbers() {
         let t = tokens("earn $300 or 20% daily, x10 or 5x, 500元, 7 apples");
-        let marks: Vec<(bool, bool, bool)> = t.iter().filter(|t| t.number).map(|t| (t.money, t.percent, t.mult)).collect();
+        let marks: Vec<(bool, bool, bool)> = t
+            .iter()
+            .filter(|t| t.number)
+            .map(|t| (t.money, t.percent, t.mult))
+            .collect();
         assert_eq!(
             marks,
             [

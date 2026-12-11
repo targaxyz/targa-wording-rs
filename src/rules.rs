@@ -130,7 +130,9 @@ impl Rules {
         let mut lexicons: Vec<&(&str, &str)> = files.iter().filter(|(n, _)| n.starts_with("lexicon/")).collect();
         lexicons.sort_by_key(|(n, _)| *n);
         for (file, text) in lexicons {
-            rules.language(file, text, normalize).map_err(|e| format!("{file}: {e}"))?;
+            rules
+                .language(file, text, normalize)
+                .map_err(|e| format!("{file}: {e}"))?;
         }
         if rules.languages.is_empty() {
             return Err("no lexicon files".into());
@@ -152,7 +154,9 @@ impl Rules {
         // The same term twice in a family (accented and plain spellings
         // fold together) is kept once.
         let mut seen = std::collections::HashSet::new();
-        rules.terms.retain(|t| seen.insert((t.family, format!("{:?}", t.pieces))));
+        rules
+            .terms
+            .retain(|t| seen.insert((t.family, format!("{:?}", t.pieces))));
         rules.negations.sort();
         rules.negations.dedup();
         Ok(rules)
@@ -228,9 +232,13 @@ impl Rules {
                 let f = self
                     .family(family)
                     .ok_or_else(|| format!("\"{name}\".\"weights\": no family \"{family}\""))?;
-                let w = number(weight).ok_or_else(|| format!("\"{name}\".\"weights\".\"{family}\" must be a whole number"))?;
+                let w = number(weight)
+                    .ok_or_else(|| format!("\"{name}\".\"weights\".\"{family}\" must be a whole number"))?;
                 if self.families[f].role == Role::Helper || self.families[f].role == Role::Warning {
-                    return Err(format!("\"{name}\": \"{family}\" is a {:?} and has no weight", self.families[f].role));
+                    return Err(format!(
+                        "\"{name}\": \"{family}\" is a {:?} and has no weight",
+                        self.families[f].role
+                    ));
                 }
                 if (self.families[f].role == Role::Guard) != (w < 0) {
                     return Err(format!(
@@ -241,7 +249,10 @@ impl Rules {
             }
             for a in &anchors {
                 if !weights.iter().any(|(f, w)| f == a && *w > 0) {
-                    return Err(format!("\"{name}\": the anchor \"{}\" needs a weight", self.families[*a].name));
+                    return Err(format!(
+                        "\"{name}\": the anchor \"{}\" needs a weight",
+                        self.families[*a].name
+                    ));
                 }
             }
             let needs = self.family_list(value.get("needs"), &format!("\"{name}\".\"needs\""))?;
@@ -376,7 +387,10 @@ impl Rules {
                     }
                     if prefix && i == last_part && j + 1 == found.len() {
                         if token.text.chars().count() < MIN_STEM || token.text.chars().any(is_han) {
-                            return Err(format!("the stem \"{}\" is shorter than {MIN_STEM} letters", token.text));
+                            return Err(format!(
+                                "the stem \"{}\" is shorter than {MIN_STEM} letters",
+                                token.text
+                            ));
                         }
                         pieces.push(Piece::Prefix(token.text.clone()));
                     } else {
@@ -434,7 +448,12 @@ mod tests {
         let per_time = rules.family("per_time").unwrap();
         assert_eq!(
             rules.pattern("Earn {$} ~ <per_time>", &lower).unwrap(),
-            [Piece::Word("earn".into()), Piece::Money, Piece::Gap, Piece::Ref(per_time)]
+            [
+                Piece::Word("earn".into()),
+                Piece::Money,
+                Piece::Gap,
+                Piece::Ref(per_time)
+            ]
         );
         assert_eq!(
             rules.pattern("日赚{n}", &lower).unwrap(),

@@ -69,8 +69,10 @@ pub const CATEGORIES: [&str; 10] = [
     "extortion",
 ];
 
-/// A text of at most this many words (a display name, a headline) is made
-/// of little but its wording: an anchor found in it adds a point.
+/// An input of at most this many words (a display name, a headline) is
+/// made of little but its wording: an anchor found in it adds a point. With
+/// several fields, every field must be this short and only one may hold
+/// terms.
 const SHORT: usize = 8;
 
 /// The longest text read, in bytes; the rest is not checked. Each part
@@ -304,9 +306,15 @@ fn outcomes(parts: &[Part<'_>]) -> (Vec<Outcome>, Vec<(usize, i32)>) {
         }
         offset += part.unmasked.text.len() + 1;
     }
-    let warned = shifted.iter().any(|(h, _, _)| rules.families[h.family].role == Role::Warning);
+    let warned = shifted
+        .iter()
+        .any(|(h, _, _)| rules.families[h.family].role == Role::Warning);
     let all: Vec<(Hit, bool)> = shifted.iter().map(|&(h, _, short)| (h, short)).collect();
-    let open: Vec<(Hit, bool)> = shifted.iter().filter(|(_, inside, _)| !inside).map(|&(h, _, short)| (h, short)).collect();
+    let open: Vec<(Hit, bool)> = shifted
+        .iter()
+        .filter(|(_, inside, _)| !inside)
+        .map(|&(h, _, short)| (h, short))
+        .collect();
     let all = Fired::of(all.iter());
     let open = Fired::of(open.iter());
     let mut out = Vec::new();
@@ -405,7 +413,10 @@ fn finding(parts: &[Part<'_>], outcome: &Outcome) -> Finding {
     }
     match outcome.held {
         Some("quoted") => {
-            found = found.because("quoted", "The wording stands in quotation marks: it is quoted, not used.");
+            found = found.because(
+                "quoted",
+                "The wording stands in quotation marks: it is quoted, not used.",
+            );
         }
         Some(_) => {
             found = found.because(
@@ -424,7 +435,11 @@ fn run(parts: &[(Option<&str>, &str)], options: &Options) -> Vec<Finding> {
     let rules = &Matcher::get().rules;
     outcomes.retain(|o| {
         o.confidence >= options.min_confidence
-            && (options.categories.is_empty() || options.categories.iter().any(|c| *c == rules.categories[o.category].name))
+            && (options.categories.is_empty()
+                || options
+                    .categories
+                    .iter()
+                    .any(|c| *c == rules.categories[o.category].name))
     });
     outcomes.sort_by_key(|o| (std::cmp::Reverse(o.confidence), std::cmp::Reverse(o.score), o.category));
     outcomes.iter().map(|o| finding(&read, o)).collect()

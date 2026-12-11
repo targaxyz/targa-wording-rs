@@ -23,7 +23,12 @@ fn brief(found: &[Finding]) -> String {
     found
         .iter()
         .map(|f| {
-            let signals: Vec<&str> = f.reasons.iter().skip(1).map(|r| r.code.trim_start_matches("signal_")).collect();
+            let signals: Vec<&str> = f
+                .reasons
+                .iter()
+                .skip(1)
+                .map(|r| r.code.trim_start_matches("signal_"))
+                .collect();
             format!("{}:{}[{}]", f.label, f.confidence, signals.join(","))
         })
         .collect::<Vec<_>>()
@@ -53,10 +58,18 @@ fn measure(split: &str, verbose: bool) -> Rates {
     for lang in LANGS {
         for entry in load(&format!("{split}/{lang}_scam.json")) {
             let text = entry["text"].as_str().unwrap();
-            let expect: Vec<&str> = entry["expect"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+            let expect: Vec<&str> = entry["expect"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap())
+                .collect();
             let found = find(text);
             r.scams += 1;
-            let counted: Vec<&Finding> = found.iter().filter(|f| !f.has_reason("quoted") && !f.has_reason("warning_context")).collect();
+            let counted: Vec<&Finding> = found
+                .iter()
+                .filter(|f| !f.has_reason("quoted") && !f.has_reason("warning_context"))
+                .collect();
             if !counted.is_empty() {
                 r.found += 1;
             }
@@ -66,7 +79,13 @@ fn measure(split: &str, verbose: bool) -> Rates {
             if counted.iter().any(|f| f.confidence >= Confidence::Medium) {
                 r.medium += 1;
             } else if verbose {
-                println!("MISS {} {:?} {} => {}", entry["id"].as_str().unwrap(), expect, text, brief(&found));
+                println!(
+                    "MISS {} {:?} {} => {}",
+                    entry["id"].as_str().unwrap(),
+                    expect,
+                    text,
+                    brief(&found)
+                );
             }
         }
         for entry in load(&format!("{split}/{lang}_honest.json")) {
@@ -110,10 +129,17 @@ fn build_corpus() {
 fn by_language() {
     for lang in LANGS {
         let scams = load(&format!("build/{lang}_scam.json"));
-        let found = scams.iter().filter(|e| !find(e["text"].as_str().unwrap()).is_empty()).count();
+        let found = scams
+            .iter()
+            .filter(|e| !find(e["text"].as_str().unwrap()).is_empty())
+            .count();
         let medium = scams
             .iter()
-            .filter(|e| find(e["text"].as_str().unwrap()).iter().any(|f| f.confidence >= Confidence::Medium))
+            .filter(|e| {
+                find(e["text"].as_str().unwrap())
+                    .iter()
+                    .any(|f| f.confidence >= Confidence::Medium)
+            })
             .count();
         println!("{lang}: found {found}/{} medium {medium}", scams.len());
     }
@@ -123,8 +149,10 @@ const PROFILE_FIELDS: [&str; 4] = ["display_name", "username", "headline", "bio"
 
 fn profile_findings(entry: &Value) -> Vec<Finding> {
     let p = &entry["profile"];
-    let fields: Vec<(&str, &str)> =
-        PROFILE_FIELDS.iter().filter_map(|&f| p[f].as_str().map(|t| (f, t))).collect();
+    let fields: Vec<(&str, &str)> = PROFILE_FIELDS
+        .iter()
+        .filter_map(|&f| p[f].as_str().map(|t| (f, t)))
+        .collect();
     find_fields(&fields, &Options::default())
 }
 
@@ -132,12 +160,18 @@ fn profile_findings(entry: &Value) -> Vec<Finding> {
 #[test]
 fn profile_corpora() {
     let verbose = std::env::var("QUIET").is_err();
-    for (scams, honest) in [("scam_profiles", "innocent_profiles"), ("scam_profiles_2", "innocent_profiles_2")] {
+    for (scams, honest) in [
+        ("scam_profiles", "innocent_profiles"),
+        ("scam_profiles_2", "innocent_profiles_2"),
+    ] {
         let scam_entries = load(&format!("profiles/{scams}.json"));
         let (mut found, mut medium) = (0, 0);
         for e in &scam_entries {
             let f = profile_findings(e);
-            let counted: Vec<&Finding> = f.iter().filter(|f| !f.has_reason("quoted") && !f.has_reason("warning_context")).collect();
+            let counted: Vec<&Finding> = f
+                .iter()
+                .filter(|f| !f.has_reason("quoted") && !f.has_reason("warning_context"))
+                .collect();
             found += usize::from(!counted.is_empty());
             let m = counted.iter().any(|f| f.confidence >= Confidence::Medium);
             medium += usize::from(m);
@@ -170,12 +204,21 @@ fn profile_corpora() {
 fn honest_lines() {
     let mut lines: Vec<String> = Vec::new();
     for f in ["contacts_innocents", "contacts_innocents_2"] {
-        lines.extend(load(&format!("honest/{f}.json")).iter().map(|e| e["text"].as_str().unwrap().to_string()));
+        lines.extend(
+            load(&format!("honest/{f}.json"))
+                .iter()
+                .map(|e| e["text"].as_str().unwrap().to_string()),
+        );
     }
     let links = {
         let path = format!("{}/tests/honest/links_innocent.json", env!("CARGO_MANIFEST_DIR"));
         let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        v["lines"].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_string()).collect::<Vec<_>>()
+        v["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l.as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
     };
     lines.extend(links);
     let mut alarms = 0;

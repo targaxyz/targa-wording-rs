@@ -30,7 +30,18 @@ const SENTENCE_REACH: usize = 24;
 
 /// Words that deny the rest of their sentence.
 const NEVER: [&str; 12] = [
-    "never", "nunca", "jamás", "jamas", "jamais", "никогда", "nem", "ni", "ни", "nor", "neither", "nada",
+    "never",
+    "nunca",
+    "jamás",
+    "jamas",
+    "jamais",
+    "никогда",
+    "nem",
+    "ni",
+    "ни",
+    "nor",
+    "neither",
+    "nada",
 ];
 
 /// Is the word at `i` a negation of the whole sentence: one of [`NEVER`],
@@ -41,7 +52,10 @@ fn strong_negation(tokens: &[Token], i: usize) -> bool {
         return true;
     }
     let next = tokens.get(i + 1).map(|t| t.text.as_str());
-    matches!((text, next), ("从" | "绝" | "决", Some("不")) | ("不", Some("会" | "要" | "收")))
+    matches!(
+        (text, next),
+        ("从" | "绝" | "决", Some("不")) | ("不", Some("会" | "要" | "收"))
+    )
 }
 
 /// The form rule words and text are compared in.
@@ -332,11 +346,11 @@ impl Matcher {
 /// Domain endings that make "word.ending" a web address.
 const TLDS: &[&str] = &[
     "com", "net", "org", "io", "co", "me", "ly", "cc", "xyz", "top", "info", "biz", "site", "online", "app", "link",
-    "click", "live", "shop", "store", "vip", "club", "pro", "cn", "ru", "su", "uk", "us", "br", "es", "pt", "de",
-    "fr", "tk", "ml", "ga", "cf", "gq", "icu", "buzz", "cyou", "rest", "work", "win", "bid", "loan", "page", "dev",
-    "gl", "gd", "to", "ws", "in", "id", "ph", "vn", "mx", "ar", "cl", "pe", "ua", "kz", "by", "eu", "tv", "fm",
-    "ai", "gg", "sh", "so", "network", "finance", "exchange", "money", "cash", "support", "help", "services",
-    "example", "test", "invalid", "tech", "space", "website", "world", "today", "news", "best", "life", "fun", "plus",
+    "click", "live", "shop", "store", "vip", "club", "pro", "cn", "ru", "su", "uk", "us", "br", "es", "pt", "de", "fr",
+    "tk", "ml", "ga", "cf", "gq", "icu", "buzz", "cyou", "rest", "work", "win", "bid", "loan", "page", "dev", "gl",
+    "gd", "to", "ws", "in", "id", "ph", "vn", "mx", "ar", "cl", "pe", "ua", "kz", "by", "eu", "tv", "fm", "ai", "gg",
+    "sh", "so", "network", "finance", "exchange", "money", "cash", "support", "help", "services", "example", "test",
+    "invalid", "tech", "space", "website", "world", "today", "news", "best", "life", "fun", "plus",
 ];
 
 /// The web addresses in unmasked text: "http://", "https://", "www." and
@@ -344,7 +358,11 @@ const TLDS: &[&str] = &[
 /// True when the word that starts at `i` follows an `@` in the same run of
 /// characters (the domain part of an email address).
 fn at_sign_before(bytes: &[u8], i: usize) -> bool {
-    bytes[..i].iter().rev().take_while(|b| !b.is_ascii_whitespace()).any(|&b| b == b'@')
+    bytes[..i]
+        .iter()
+        .rev()
+        .take_while(|b| !b.is_ascii_whitespace())
+        .any(|&b| b == b'@')
 }
 
 pub(crate) fn links(text: &str) -> Vec<(usize, usize)> {
@@ -359,7 +377,9 @@ pub(crate) fn links(text: &str) -> Vec<(usize, usize)> {
             // A run of labels separated by dots.
             let mut end = i;
             let mut last_dot = None;
-            while end < bytes.len() && (host(bytes[end]) || (bytes[end] == b'.' && end + 1 < bytes.len() && host(bytes[end + 1]))) {
+            while end < bytes.len()
+                && (host(bytes[end]) || (bytes[end] == b'.' && end + 1 < bytes.len() && host(bytes[end + 1])))
+            {
                 if bytes[end] == b'.' {
                     last_dot = Some(end);
                 }

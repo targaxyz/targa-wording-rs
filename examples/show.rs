@@ -14,6 +14,13 @@ fn main() {
     for f in targa_wording::find(&text) {
         let written = f.span.and_then(|s| s.slice(&text)).unwrap_or("");
         let reasons: Vec<&str> = f.reasons.iter().map(|r| r.code.as_str()).collect();
-        println!("{:<14} {:<7} {:?} [{}] {:?}", f.label, f.confidence, f.value, reasons.join(", "), written);
+        println!(
+            "{:<14} {:<7} {:?} [{}] {:?}",
+            f.label,
+            f.confidence,
+            f.value,
+            reasons.join(", "),
+            written
+        );
     }
 }
