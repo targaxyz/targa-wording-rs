@@ -425,7 +425,7 @@ pub(crate) fn links(text: &str) -> Vec<(usize, usize)> {
             // An email address or a member access in code is not a link.
             let email = i > 0 && bytes[i - 1] == b'@' || bytes.get(end) == Some(&b'@');
             let call = bytes.get(end) == Some(&b'(');
-            if (scheme || dotted) && !(email || call) && !(dotted && !scheme && at_sign_before(bytes, i)) {
+            if (scheme || (dotted && !at_sign_before(bytes, i))) && !(email || call) {
                 let mut stop = end;
                 while stop < bytes.len() && rest(bytes[stop]) {
                     stop += 1;
