@@ -84,7 +84,7 @@ with `Kind`, `Confidence`, `Span` and `Reason`. Every finding has
 | `span` | Byte range from the first to the last of those terms, in the text you passed (in the field named by `field`, for `find_fields`). |
 | `field` | For `find_fields`: the field that holds the span. |
 | `confidence` | `Low`, `Medium` or `High`: see [Scores](#scores). |
-| `reasons` | `wording_<category>` first, then `signal_<family>` for every family that counted, strongest first, then `quoted` or `warning_context` when the finding is held at `Low`. |
+| `reasons` | `wording_<category>` first, then `signal_<family>` for every family that counted, strongest first, then `quoted` or `warning_context` when the finding is held at `Low`, then `model_score` with the trained model's probability (two decimals) when the model ran. |
 
 ```rust
 use targa_wording::{find_with, Confidence, Options};
@@ -98,6 +98,7 @@ assert_eq!(find_with(text, &options)[0].label, "job");
 |---|---|---|
 | `min_confidence` | `Low` | Leave out findings below this. |
 | `categories` | empty (all) | Report only these categories. |
+| `model` | `true` | Combine the rules with the trained model; `false` gives the rules alone. |
 
 Codes do not change between releases; the sentences may.
 
@@ -193,6 +194,28 @@ matching, so one list covers both.
 "I never ask for your password or a code" counts neither the password nor
 the code.
 
+### The trained model
+
+A small linear model (`data/model-v1.bin`, 1.4 MB, embedded) scores the
+same words and the rule families found, with a `scam` head and one head per
+category. It moves findings by one level:
+
+- **Low to Medium.** It raises `Low`, or nothing, to `Medium`. This needs
+  three things together: both the scam head and the category head are
+  confident, and at least one signal family of the category fired outside
+  quotation marks.
+- **Medium to High.** It raises `Medium` to `High` when both heads are very
+  confident.
+- **Medium to Low.** It lowers `Medium` to `Low` when the scam head is
+  confident the text is honest, except on inputs of eight words or fewer.
+- **Left alone.** It never touches text that warns, or quoted wording.
+
+The rules alone still reach every level, and `Options::model(false)` turns
+the model off. `data/MODEL.md` is the model card. It covers the exact
+features and hash (so ports match bit for bit, with the vectors in
+`tests/model_vectors.json`), the training data, the training script
+`tools/train.py` and the measured rates.
+
 ### Use
 
 | Level | What to do with it |
@@ -207,29 +230,23 @@ Corpora in `tests/` (JSON, so the Python and JavaScript ports can replay
 them), all written by hand. `cargo test --test corpus -- --nocapture`
 prints the rates and every miss.
 
-| Corpus | Entries | Found (any level) | Medium or high | Honest at medium or high |
-|---|---|---|---|---|
-| `tests/build/`: scams and hard honest texts in five languages, 100 + 100 per language, used to build the rules | 500 + 500 | 93.8% | 65.8% | 3 of 500 (0.6%) |
-| `tests/setaside/`: written before the rules, 40 + 40 per language | 200 + 200 | 88.5% | 72.0% | 2 of 200 (1.0%) |
-| targa-testdata `profile/scam_profiles.json` + `innocent_profiles.json` (through `find_fields`) | 280 + 287 | 95.7% | 85.7% | 0 of 287 |
-| targa-testdata `profile/scam_profiles_2.json` + `innocent_profiles_2.json` | 120 + 120 | 85.8% | 69.2% | 1 of 120 |
-| targa-testdata `contacts/innocents*.json` and `links/innocent.json`: honest lines full of prices, numbers and addresses | 1,012 | | | 2 of 1,012 |
-| A third set from another writer (600 scam messages and 600 honest ones in five languages, written without sight of the rules), split by id into two halves; the rules were tuned on both, one after the other | 300 + 300 per half | | 74.3% and 76.7% | 1.7% and 1.3% |
+All of these corpora are also training data for the bundled model, so with
+the model on their rates show fit, not accuracy. Two checks give the
+estimate. The first is five folds grouped by source file. The second trains
+on everything but a set from a writer who saw neither the rules nor the
+other sets, then checks on that set (`data/MODEL.md` has the details).
+Figures are wording at `Medium` or more, rules alone → rules with the
+model:
 
-"Found" counts a finding of any confidence that is not held as a quote or a
-warning. Read the figures with care: every corpus here was used while
-writing the rules, so they show that nothing regressed, not how the crate
-does on new text. The set-aside split was measured once when the first
-rules were done (91.0% found, 72.0% at medium or high, 3 of 200 honest);
-in 0.2 its honest alarms were read to find words that are too common, so it
-is no longer untouched. The best estimate is the third set, measured
-before each half was tuned on: after tuning on the first half, the
-untouched second half gave wording at medium or more for 62.7% of scam
-messages and 1.7% of honest ones; tuning on the second half then moved the
-first half by less than one point. New kinds of wording are the main miss. Expect about that on
-text of your own, and put `Medium` findings in front of a person rather
-than acting on them alone. `cargo test` fails if more than 1% of the honest
-entries of a building corpus gives a finding at medium or high.
+| Check | Scam messages | Honest messages | Scam profiles | Honest profiles |
+|---|---|---|---|---|
+| Five folds, grouped by file (6,819 texts) | 69.0% → 76.7% | 1.1% → 1.2% | 67.2% → 75.9% | 0.9% → 1.6% |
+| Unseen writer (600 + 600 messages, 300 + 300 profiles) | 59.2% → 72.5% | 2.5% → 2.0% | 63.7% → 73.3% | 2.3% → 2.0% |
+
+Expect about the unseen-writer figures on text of your own. Put `Medium`
+findings in front of a person rather than acting on them alone. `cargo
+test` fails if more than 1% of the honest entries of a corpus gives a
+finding at medium or high.
 
 ## Limits
 
@@ -293,6 +310,10 @@ built, and are checked by the build script: a mistake fails the build with
 the file and the term. **Adding a language, a term or a family needs no
 Rust**: edit a file, add an entry to a corpus under `tests/`, run `cargo
 test`.
+
+**`data/model-v1.bin`**: the trained model, with its card in
+`data/MODEL.md`. `tools/dataset.py`, `tools/train.py` and `tools/vectors.py`
+rebuild it and its reference vectors.
 
 **`data/families.json`**: each family's `role` (`signal`, `helper`,
 `warning`, `guard`) and the sentence its reason carries.

@@ -6,6 +6,21 @@ All notable changes to this crate are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- A trained model (`data/model-v1.bin`, 1.4 MB, embedded and checked by
+  checksum). It is a linear model over hashed character n-grams, words,
+  word pairs and rule families, with int8 weights and 11 heads (scam and
+  the ten categories). It raises `Low` to `Medium` when it is confident and
+  a signal of the category fired, raises `Medium` to `High` when it is very
+  confident, and lowers `Medium` to `Low` on long texts it finds honest.
+  Findings carry a `model_score` reason. `Options::model(false)` gives the
+  rules alone.
+- `data/MODEL.md` (model card and exact scoring for ports),
+  `tests/model_vectors.json` (200 inputs with expected integer scores),
+  `tools/dataset.py`, `tools/train.py`, `tools/vectors.py` and
+  `examples/model_tool.rs`.
+
 ### Changed
 
 - Single words of `loose` families (words common in honest text such as

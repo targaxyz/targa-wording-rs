@@ -33,6 +33,7 @@
 
 mod json;
 mod matcher;
+mod model;
 mod rules;
 mod token;
 
@@ -97,6 +98,9 @@ pub struct Options {
     pub min_confidence: Confidence,
     /// Report only these categories; empty (the default) reports all.
     pub categories: Vec<String>,
+    /// Combine the rules with the trained model (on by default). Off, the
+    /// findings are those of the rules alone.
+    pub model: bool,
 }
 
 impl Default for Options {
@@ -115,7 +119,19 @@ impl Options {
         Options {
             min_confidence: Confidence::Low,
             categories: Vec::new(),
+            model: true,
         }
+    }
+
+    /// Turns the trained model on or off.
+    ///
+    /// ```
+    /// assert!(!targa_wording::Options::new().model(false).model);
+    /// ```
+    #[must_use]
+    pub fn model(mut self, on: bool) -> Self {
+        self.model = on;
+        self
     }
 
     /// Sets the lowest confidence reported.
@@ -166,6 +182,8 @@ struct Part<'a> {
     /// True for a text of at most [`SHORT`] words: a name, a title.
     short: bool,
     unmasked: Unmasked,
+    /// The words as the model reads them.
+    words: Vec<String>,
     /// Hits, and whether each stands in quotation marks.
     hits: Vec<(Hit, bool)>,
 }
@@ -184,6 +202,11 @@ fn read<'a>(field: Option<&'a str>, text: &str) -> Part<'a> {
         }));
     }
     let short = words.len() <= SHORT; // narrowed in `outcomes` to short inputs
+    let model_words = words
+        .iter()
+        .take(model::MAX_WORDS)
+        .map(|t| model::model_word(&t.text))
+        .collect();
     let quotes = quoted(&unmasked.text);
     let hits = hits
         .into_iter()
@@ -196,7 +219,41 @@ fn read<'a>(field: Option<&'a str>, text: &str) -> Part<'a> {
         field,
         short,
         unmasked,
+        words: model_words,
         hits,
+    }
+}
+
+/// The model's head scores for some parts.
+struct Scored<'m> {
+    model: &'m model::Model<'m>,
+    scores: Vec<i32>,
+    /// At most [`SHORT`] words in all: too short for the model to lower a
+    /// finding.
+    few_words: bool,
+}
+
+fn model_features(parts: &[Part<'_>], bits: u8) -> Vec<u32> {
+    let rules = &Matcher::get().rules;
+    let words: Vec<&str> = parts
+        .iter()
+        .flat_map(|p| p.words.iter().map(String::as_str))
+        .take(model::MAX_WORDS)
+        .collect();
+    let families = parts.iter().flat_map(|p| {
+        p.hits
+            .iter()
+            .map(|(h, inside)| (rules.families[h.family].name.as_str(), *inside))
+    });
+    model::features(&words, families, bits)
+}
+
+fn score_parts<'m>(parts: &[Part<'_>], model: &'m model::Model<'m>) -> Scored<'m> {
+    let features = model_features(parts, model.bits);
+    Scored {
+        model,
+        scores: model.scores(&features),
+        few_words: parts.iter().map(|p| p.words.len()).sum::<usize>() <= SHORT,
     }
 }
 
@@ -290,6 +347,8 @@ struct Outcome {
     families: BTreeSet<usize>,
     /// Hits that are not in quotation marks only (or all, when quoted).
     quoted_hits: bool,
+    /// The model's probability for this category, when the model ran.
+    model_p: Option<f64>,
 }
 
 fn level(category: &rules::Category, score: i32) -> Option<Confidence> {
@@ -305,7 +364,7 @@ fn level(category: &rules::Category, score: i32) -> Option<Confidence> {
     }
 }
 
-fn outcomes(parts: &[Part<'_>]) -> (Vec<Outcome>, Vec<(usize, i32)>) {
+fn outcomes(parts: &[Part<'_>], scored: Option<&Scored<'_>>) -> (Vec<Outcome>, Vec<(usize, i32)>) {
     let matcher = Matcher::get();
     let rules = &matcher.rules;
     // Positions in different parts never overlap: shift them apart.
@@ -361,6 +420,7 @@ fn outcomes(parts: &[Part<'_>]) -> (Vec<Outcome>, Vec<(usize, i32)>) {
                 held,
                 families: positive(&open.once),
                 quoted_hits: false,
+                model_p: None,
             });
         } else if let Some(score) = category_score(category, &all).filter(|&s| level(category, s).is_some()) {
             out.push(Outcome {
@@ -370,10 +430,84 @@ fn outcomes(parts: &[Part<'_>]) -> (Vec<Outcome>, Vec<(usize, i32)>) {
                 held: Some("quoted"),
                 families: positive(&all.once),
                 quoted_hits: true,
+                model_p: None,
             });
+        }
+        if let Some(scored) = scored {
+            combine(
+                &mut out,
+                scored,
+                index,
+                &category.name,
+                open_score,
+                positive(&open.once),
+                warned,
+            );
         }
     }
     (out, scores)
+}
+
+/// Combines the rules' outcome for one category with the model, by the
+/// rule in the README:
+///
+/// - the model raises `Low` (or nothing) to `Medium` when both the scam
+///   head and the category head reach their `raise` thresholds and at
+///   least one signal family of the category fired outside quotation
+///   marks;
+/// - it raises `Medium` to `High` when both reach their `high` thresholds;
+/// - it lowers `Medium` to `Low` when the scam head is below its `demote`
+///   threshold, except on an input of at most eight words, too short for
+///   the model to judge;
+/// - a quoted finding or a text that warns is left as the rules made it.
+fn combine(
+    out: &mut Vec<Outcome>,
+    scored: &Scored<'_>,
+    index: usize,
+    name: &str,
+    open_score: Option<i32>,
+    signals: BTreeSet<usize>,
+    warned: bool,
+) {
+    let model = scored.model;
+    let (Some(scam), Some(head)) = (model.head("scam"), model.head(name)) else {
+        return;
+    };
+    let (s, c) = (scored.scores[scam], scored.scores[head]);
+    let (scam_head, cat_head) = (&model.heads[scam], &model.heads[head]);
+    let p = model::probability(cat_head, c).min(model::probability(scam_head, s));
+    let existing = out.iter_mut().find(|o| o.category == index);
+    if warned {
+        if let Some(o) = existing {
+            o.model_p = Some(p);
+        }
+        return;
+    }
+    let raise = s >= scam_head.raise && c >= cat_head.raise;
+    let high = s >= scam_head.high && c >= cat_head.high;
+    let demote = s < scam_head.demote && !scored.few_words;
+    match existing {
+        Some(o) if o.held.is_some() => o.model_p = Some(p),
+        Some(o) => {
+            o.model_p = Some(p);
+            o.confidence = match o.confidence {
+                Confidence::Low if raise => Confidence::Medium,
+                Confidence::Medium if high => Confidence::High,
+                Confidence::Medium if demote && !raise => Confidence::Low,
+                other => other,
+            };
+        }
+        None if raise && !signals.is_empty() => out.push(Outcome {
+            category: index,
+            score: open_score.unwrap_or(0),
+            confidence: Confidence::Medium,
+            held: None,
+            families: signals,
+            quoted_hits: false,
+            model_p: Some(p),
+        }),
+        None => {}
+    }
 }
 
 fn finding(parts: &[Part<'_>], outcome: &Outcome) -> Finding {
@@ -445,12 +579,24 @@ fn finding(parts: &[Part<'_>], outcome: &Outcome) -> Finding {
         }
         None => {}
     }
+    if let Some(p) = outcome.model_p {
+        found = found.because(
+            "model_score",
+            format!("The trained model gives this text a {p:.2} probability of being this kind of scam."),
+        );
+    }
     found
 }
 
 fn run(parts: &[(Option<&str>, &str)], options: &Options) -> Vec<Finding> {
+    let model = if options.model { model::Model::bundled() } else { None };
+    run_with(parts, options, model)
+}
+
+fn run_with(parts: &[(Option<&str>, &str)], options: &Options, model: Option<&model::Model<'_>>) -> Vec<Finding> {
     let read: Vec<Part<'_>> = parts.iter().map(|&(field, text)| read(field, text)).collect();
-    let (mut outcomes, _) = outcomes(&read);
+    let scored = model.map(|m| score_parts(&read, m));
+    let (mut outcomes, _) = outcomes(&read, scored.as_ref());
     let rules = &Matcher::get().rules;
     outcomes.retain(|o| {
         o.confidence >= options.min_confidence
@@ -535,7 +681,7 @@ pub fn find_fields(fields: &[(&str, &str)], options: &Options) -> Vec<Finding> {
 pub fn score(text: &str) -> Vec<(&'static str, i32)> {
     let rules: &'static rules::Rules = &Matcher::get().rules;
     let part = read(None, text);
-    let (_, mut scores) = outcomes(std::slice::from_ref(&part));
+    let (_, mut scores) = outcomes(std::slice::from_ref(&part), None);
     scores.sort_by_key(|&(c, s)| (std::cmp::Reverse(s), c));
     scores
         .into_iter()
@@ -589,4 +735,40 @@ pub fn explain(text: &str) -> Vec<(String, String)> {
             )
         })
         .collect()
+}
+
+/// Tools for training and checking the model (`tools/train.py` and the
+/// ports). Not part of the stable API.
+#[doc(hidden)]
+pub mod training {
+    use super::{model, read, run_with, score_parts, Finding, Options, Part};
+
+    /// The hash bits of the bundled model.
+    pub fn bundled_bits() -> Option<u8> {
+        model::Model::bundled().map(|m| m.bits)
+    }
+
+    /// The active feature buckets of some parts, for `bits` hash bits.
+    pub fn features(parts: &[(Option<&str>, &str)], bits: u8) -> Vec<u32> {
+        let read: Vec<Part<'_>> = parts.iter().map(|&(f, t)| read(f, t)).collect();
+        super::model_features(&read, bits)
+    }
+
+    /// The head names and integer scores a model file gives some parts.
+    pub fn scores(bytes: &[u8], parts: &[(Option<&str>, &str)]) -> Result<Vec<(String, i32)>, String> {
+        let model = model::Model::parse(bytes)?;
+        let read: Vec<Part<'_>> = parts.iter().map(|&(f, t)| read(f, t)).collect();
+        let scored = score_parts(&read, &model);
+        Ok(model.heads.iter().map(|h| h.name.clone()).zip(scored.scores).collect())
+    }
+
+    /// The findings with a model file other than the bundled one.
+    pub fn find_with_model(
+        bytes: &[u8],
+        parts: &[(Option<&str>, &str)],
+        options: &Options,
+    ) -> Result<Vec<Finding>, String> {
+        let model = model::Model::parse(bytes)?;
+        Ok(run_with(parts, options, Some(&model)))
+    }
 }

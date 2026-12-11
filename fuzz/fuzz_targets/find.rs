@@ -69,6 +69,9 @@ fuzz_target!(|input: Input| {
     };
 
     check(&find(&text), Some(&text));
+    // The rules alone, and the model file reader on any bytes.
+    check(&find_with(&text, &Options::new().model(false)), Some(&text));
+    let _ = targa_wording::training::scores(text.as_bytes(), &[(None, "x")]);
     let chosen = find_with(&text, &options);
     check(&chosen, Some(&text));
     for finding in &chosen {

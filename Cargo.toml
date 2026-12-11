@@ -19,6 +19,7 @@ include = [
     "/data",
     "/build.rs",
     "/examples",
+    "/tools",
     "/README.md",
     "/CHANGELOG.md",
     "/LICENSE",
