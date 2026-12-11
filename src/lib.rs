@@ -69,6 +69,10 @@ pub const CATEGORIES: [&str; 10] = [
     "extortion",
 ];
 
+/// A text of at most this many words (a display name, a headline) is made
+/// of little but its wording: an anchor found in it adds a point.
+const SHORT: usize = 8;
+
 /// The longest text read, in bytes; the rest is not checked. Each part
 /// given to [`find_fields`] has this limit.
 pub const MAX_TEXT: usize = 32 * 1024;
@@ -157,6 +161,8 @@ fn cut(text: &str, max: usize) -> &str {
 /// One text, read.
 struct Part<'a> {
     field: Option<&'a str>,
+    /// True for a text of at most [`SHORT`] words: a name, a title.
+    short: bool,
     unmasked: Unmasked,
     /// Hits, and whether each stands in quotation marks.
     hits: Vec<(Hit, bool)>,
@@ -174,6 +180,7 @@ fn read<'a>(field: Option<&'a str>, text: &str) -> Part<'a> {
             end,
         }));
     }
+    let short = words.len() <= SHORT;
     let quotes = quoted(&unmasked.text);
     let hits = hits
         .into_iter()
@@ -184,6 +191,7 @@ fn read<'a>(field: Option<&'a str>, text: &str) -> Part<'a> {
         .collect();
     Part {
         field,
+        short,
         unmasked,
         hits,
     }
@@ -192,13 +200,17 @@ fn read<'a>(field: Option<&'a str>, text: &str) -> Part<'a> {
 /// The score of a category for a set of families that fired, or `None`
 /// when none of its anchors fired.
 fn category_score(category: &rules::Category, fired: &Fired) -> Option<i32> {
-    let (fired, repeated) = (&fired.once, &fired.twice);
+    let (fired, repeated, fired_short) = (&fired.once, &fired.twice, &fired.short);
     if !category.anchors.iter().any(|a| fired.contains(a)) {
         return None;
     }
     let mut score: i32 = fired.iter().map(|&f| category.weight(f)).sum();
     // An anchor seen twice, in different words, adds a point.
     score += category.anchors.iter().filter(|a| repeated.contains(a)).count() as i32;
+    // So does an anchor that makes up most of a short text.
+    if category.anchors.iter().any(|a| fired_short.contains(a)) {
+        score += 1;
+    }
     for (all, points) in &category.bonuses {
         if all.iter().all(|f| fired.contains(f)) {
             score += points;
@@ -213,13 +225,21 @@ fn category_score(category: &rules::Category, fired: &Fired) -> Option<i32> {
 struct Fired {
     once: BTreeSet<usize>,
     twice: BTreeSet<usize>,
+    /// Families found in a short text.
+    short: BTreeSet<usize>,
 }
 
 impl Fired {
-    fn of<'a>(hits: impl Iterator<Item = &'a Hit>) -> Fired {
-        let mut ranges: Vec<(usize, usize, usize)> = hits.map(|h| (h.family, h.start, h.end)).collect();
-        ranges.sort_unstable();
+    fn of<'a>(hits: impl Iterator<Item = &'a (Hit, bool)>) -> Fired {
         let mut fired = Fired::default();
+        let mut ranges: Vec<(usize, usize, usize)> = Vec::new();
+        for (h, short) in hits {
+            ranges.push((h.family, h.start, h.end));
+            if *short {
+                fired.short.insert(h.family);
+            }
+        }
+        ranges.sort_unstable();
         let mut last: Option<(usize, usize)> = None; // family, end
         for (family, start, end) in ranges {
             match last {
@@ -269,7 +289,7 @@ fn outcomes(parts: &[Part<'_>]) -> (Vec<Outcome>, Vec<(usize, i32)>) {
     let matcher = Matcher::get();
     let rules = &matcher.rules;
     // Positions in different parts never overlap: shift them apart.
-    let mut shifted: Vec<(Hit, bool)> = Vec::new();
+    let mut shifted: Vec<(Hit, bool, bool)> = Vec::new(); // hit, quoted, short
     let mut offset = 0;
     for part in parts {
         for &(hit, inside) in &part.hits {
@@ -278,13 +298,15 @@ fn outcomes(parts: &[Part<'_>]) -> (Vec<Outcome>, Vec<(usize, i32)>) {
                 start: hit.start + offset,
                 end: hit.end + offset,
             };
-            shifted.push((hit, inside));
+            shifted.push((hit, inside, part.short));
         }
         offset += part.unmasked.text.len() + 1;
     }
-    let warned = shifted.iter().any(|(h, _)| rules.families[h.family].role == Role::Warning);
-    let all = Fired::of(shifted.iter().map(|(h, _)| h));
-    let open = Fired::of(shifted.iter().filter(|(_, inside)| !inside).map(|(h, _)| h));
+    let warned = shifted.iter().any(|(h, _, _)| rules.families[h.family].role == Role::Warning);
+    let all: Vec<(Hit, bool)> = shifted.iter().map(|&(h, _, short)| (h, short)).collect();
+    let open: Vec<(Hit, bool)> = shifted.iter().filter(|(_, inside, _)| !inside).map(|&(h, _, short)| (h, short)).collect();
+    let all = Fired::of(all.iter());
+    let open = Fired::of(open.iter());
     let mut out = Vec::new();
     let mut scores = Vec::new();
     for (index, category) in rules.categories.iter().enumerate() {

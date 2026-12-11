@@ -57,6 +57,7 @@
     "honest_job": {"role": "guard", "detail": "Marks of an ordinary job post: interviews, benefits, a careers page, no fees."},
     "honest_dev": {"role": "guard", "detail": "Marks of software or crypto development talk."},
     "honest_service": {"role": "guard", "detail": "Marks of a genuine service notice: ignore this if it was you, we will never ask."},
+    "honest_local": {"role": "guard", "detail": "Marks of a real place or a meeting in person: a shop, an office, in store, at the counter."},
     "honest_question": {"role": "guard", "detail": "The writer asks about or reports a scam rather than running one."}
   }
 }
