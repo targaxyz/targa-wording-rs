@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 use targa_unmask::{unmask, Options};
 
 use crate::rules::{Piece, Role, Rules, Term, GAP};
-use crate::token::Token;
+use crate::token::{is_han, Token};
 
 /// The rule files under `data/`, listed by the build script.
 static FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/data_files.rs"));
@@ -73,6 +73,8 @@ pub(crate) struct Matcher {
     negations: HashSet<String>,
     pub(crate) link: Option<usize>,
     currency: Option<usize>,
+    /// The family a denied warning becomes ("this is not a scam").
+    reassurance: Option<usize>,
 }
 
 /// One term found, as a byte range of the unmasked text.
@@ -81,6 +83,9 @@ pub(crate) struct Hit {
     pub(crate) family: usize,
     pub(crate) start: usize,
     pub(crate) end: usize,
+    /// One common word (or one or two Chinese characters) of a loose
+    /// family: weaker evidence than a phrase.
+    pub(crate) weak: bool,
 }
 
 fn key_of(piece: &Piece) -> String {
@@ -200,6 +205,7 @@ impl Matcher {
         }
         let negations = rules.negations.iter().cloned().collect();
         let link = rules.family("link");
+        let reassurance = rules.family("reassurance");
         let currency = rules.family("currency");
         Matcher {
             rules,
@@ -208,6 +214,7 @@ impl Matcher {
             negations,
             link,
             currency,
+            reassurance,
         }
     }
 
@@ -237,6 +244,14 @@ impl Matcher {
             }
         }
         false
+    }
+
+    /// Is the warning word at `at` denied right before it: "not a scam",
+    /// "no es estafa", "不是骗局"? Only the two words before count.
+    fn denied_warning(&self, tokens: &[Token], at: usize) -> bool {
+        (1..=2).any(|back| {
+            at >= back && !tokens[at + 1 - back].after_pause && self.negations.contains(&tokens[at - back].text)
+        })
     }
 
     fn term(&self, index: usize) -> &Term {
@@ -327,13 +342,29 @@ impl Matcher {
             if role == Role::Helper {
                 continue;
             }
-            if role == Role::Signal && *negated.entry(first).or_insert_with(|| self.negated(tokens, first)) {
-                continue;
-            }
+            let denied = match role {
+                Role::Signal => *negated.entry(first).or_insert_with(|| self.negated(tokens, first)),
+                Role::Warning => self.denied_warning(tokens, first),
+                _ => false,
+            };
+            // "Not a scam, I promise" is not a warning but a reassurance,
+            // which scams use.
+            let family = match (role, denied) {
+                (Role::Signal, true) => continue,
+                (Role::Warning, true) => match self.reassurance {
+                    Some(reassurance) => reassurance,
+                    None => continue,
+                },
+                _ => family,
+            };
+            let han = |t: &Token| t.text.chars().count() == 1 && t.text.chars().all(is_han);
+            let single = end - first == 1 || (end - first <= 2 && tokens[first..end].iter().all(han));
+            let weak = single && self.rules.families[family].loose;
             let hit = Hit {
                 family,
                 start: tokens[first].start,
                 end: tokens[end - 1].end,
+                weak,
             };
             if !hits.contains(&hit) {
                 hits.push(hit);

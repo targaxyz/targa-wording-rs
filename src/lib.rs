@@ -180,6 +180,7 @@ fn read<'a>(field: Option<&'a str>, text: &str) -> Part<'a> {
             family: link,
             start,
             end,
+            weak: false,
         }));
     }
     let short = words.len() <= SHORT; // narrowed in `outcomes` to short inputs
@@ -202,11 +203,23 @@ fn read<'a>(field: Option<&'a str>, text: &str) -> Part<'a> {
 /// The score of a category for a set of families that fired, or `None`
 /// when none of its anchors fired.
 fn category_score(category: &rules::Category, fired: &Fired) -> Option<i32> {
-    let (fired, repeated, fired_short) = (&fired.once, &fired.twice, &fired.short);
+    let (strong, repeated, fired_short) = (&fired.strong, &fired.twice, &fired.short);
+    let fired = &fired.once;
     if !category.anchors.iter().any(|a| fired.contains(a)) {
         return None;
     }
-    let mut score: i32 = fired.iter().map(|&f| category.weight(f)).sum();
+    // A family found only as single common words weighs a point less.
+    let mut score: i32 = fired
+        .iter()
+        .map(|&f| {
+            let w = category.weight(f);
+            if w >= 2 && !strong.contains(&f) {
+                w - 1
+            } else {
+                w
+            }
+        })
+        .sum();
     // An anchor seen twice, in different words, adds a point.
     score += category.anchors.iter().filter(|a| repeated.contains(a)).count() as i32;
     // So does an anchor that makes up most of a short text.
@@ -229,6 +242,8 @@ struct Fired {
     twice: BTreeSet<usize>,
     /// Families found in a short text.
     short: BTreeSet<usize>,
+    /// Families found as a phrase at least once, not only as single words.
+    strong: BTreeSet<usize>,
 }
 
 impl Fired {
@@ -239,6 +254,9 @@ impl Fired {
             ranges.push((h.family, h.start, h.end));
             if *short {
                 fired.short.insert(h.family);
+            }
+            if !h.weak {
+                fired.strong.insert(h.family);
             }
         }
         ranges.sort_unstable();
@@ -301,6 +319,7 @@ fn outcomes(parts: &[Part<'_>]) -> (Vec<Outcome>, Vec<(usize, i32)>) {
                 family: hit.family,
                 start: hit.start + offset,
                 end: hit.end + offset,
+                weak: hit.weak,
             };
             shifted.push((hit, inside, whole_short));
         }

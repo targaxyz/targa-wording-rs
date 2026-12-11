@@ -26,6 +26,9 @@ pub(crate) struct Family {
     pub(crate) name: String,
     pub(crate) role: Role,
     pub(crate) detail: String,
+    /// Its single words are common in honest text ("address", "fee",
+    /// "support"): one alone weighs a point less than a phrase.
+    pub(crate) loose: bool,
 }
 
 /// One piece of a term.
@@ -188,6 +191,7 @@ impl Rules {
                 name: name.clone(),
                 role,
                 detail: detail.to_owned(),
+                loose: matches!(value.get("loose"), Some(Json::Bool(true))),
             });
         }
         if self.families.is_empty() {

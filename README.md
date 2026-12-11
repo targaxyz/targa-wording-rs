@@ -11,8 +11,8 @@ Scam texts change their words all the time, but not what they do. An
 investment scam promises a sure return per day and moves you to a messenger.
 A job scam pays per task and asks for a deposit. A romance scam has a
 soldier abroad, quick love and a sudden need for money. This crate does not
-keep a list of scam sentences. It knows about 23,000 short terms in five
-languages, sorted into 44 signal families ("a sum per day", "asks for a
+keep a list of scam sentences. It knows about 26,600 short terms in five
+languages, sorted into 46 signal families ("a sum per day", "asks for a
 code", "claims to be the bank", "moves to a messenger"...). A category fires
 when enough of its families fire together, so a scam written in words never
 seen before is still caught when it does what scams do.
@@ -123,10 +123,10 @@ category (in `data/categories.json`); the others shape the matching.
 
 | Role | Families |
 |---|---|
-| Signal | `earn` `returns` `amount` `rate` `multiplier` `guarantee` `urgency` `secrecy` `offplatform` `crypto` `trading` `mentor` `testimonial` `pay_ask` `payment_means` `authority` `brand` `credential` `credential_request` `account_threat` `verify_action` `link_word` `link` `delivery` `job_offer` `easy_work` `task_pay` `persona` `affection` `hardship` `giveaway` `winner` `claim` `send_get` `marketplace` `market_trick` `adult` `adult_offer` `account_sale` `bulk` `extortion_evidence` `extortion_threat` `pretext` `deadline` |
-| Helper | `give_verb` `per_time` `currency` `money_word` `receive_verb` `contact_verb` `messenger`: building blocks for other terms ("`<give_verb> ~ <credential>`"), never counted alone. |
-| Warning | `warning`: "scam", "beware", "is this legit": the text warns, so findings are held at `Low` with `warning_context`. |
-| Guard | `honest_job` `honest_dev` `honest_service` `honest_local` `honest_question`: marks of honest text (interviews and a careers page, code talk, "we will never ask", a shop or an office, a question about a scam). They weigh below zero. |
+| Signal | `earn` `returns` `amount` `rate` `multiplier` `guarantee` `urgency` `secrecy` `offplatform` `crypto` `trading` `mentor` `testimonial` `pay_ask` `payment_means` `authority` `brand` `credential` `credential_request` `account_threat` `verify_action` `link_word` `link` `delivery` `job_offer` `easy_work` `task_pay` `persona` `affection` `hardship` `giveaway` `winner` `claim` `send_get` `marketplace` `market_trick` `adult` `adult_offer` `account_sale` `bulk` `extortion_evidence` `extortion_threat` `claimed_identity` `pretext` `deadline` `reassurance` |
+| Helper | `give_verb` `per_time` `currency` `money_word` `receive_verb` `contact_verb` `messenger` `you_poss` `private_thing` `have_verb` `expose_verb` `condition` `audience` `self_intro` `trade_verb` `account_noun` `fee_noun` `pay_verb`: building blocks for other terms ("`<give_verb> ~ <credential>`", "`<have_verb> ~ <you_poss> <private_thing>`", "`<condition> ~ <expose_verb>`"), never counted alone. |
+| Warning | `warning`: "scam", "beware", "is this legit", "if someone DMs you", "is lying", "it's phishing", "we never ask": the text warns, so findings are held at `Low` with `warning_context`. A warning word denied right before it ("not a scam", "no es estafa", 不是骗局) is not a warning but counts as `reassurance`, which scams use. |
+| Guard | `honest_job` `honest_dev` `honest_service` `honest_local` `honest_debt` `honest_disclaimer` `honest_joke` `honest_question`: marks of honest text (interviews and a careers page, code talk, "we will never ask", a shop or an office, money between friends such as "my share" or "te debo", a seller's disclaimers such as "no promises" or "refund in 14 days", "lol" or "jaja", a question about a scam). They weigh below zero. |
 
 `link` is not a term: it fires on a web address in the text (a scheme, a
 `www.`, or a known ending such as `.com` or `.xyz`; emails and code such as
@@ -137,11 +137,11 @@ names, wallets, payment apps):
 
 | File | Terms |
 |---|---|
-| `en.json` | 7,178 |
-| `es.json` | 4,643 |
-| `pt.json` | 4,151 |
-| `ru.json` | 3,884 |
-| `zh.json` | 3,659 |
+| `en.json` | 8,120 |
+| `es.json` | 5,158 |
+| `pt.json` | 4,644 |
+| `ru.json` | 4,386 |
+| `zh.json` | 4,009 |
 | `common.json` | 305 |
 
 ## Scores
@@ -156,6 +156,12 @@ each family once, plus:
   together", "account threat with a link", "persona with a messenger").
 
 Guards subtract. A category needs one of its anchors to fire at all.
+
+**Single words weigh less.** Some families are marked `loose` in
+`families.json`: their single words are common in honest text ("address",
+"fee", "support", "limited"). A loose family found only through single
+words (or one or two Chinese characters) weighs a point less when its weight
+is 2 or more; a phrase of two words or more weighs in full.
 
 | Score | Confidence |
 |---|---|
@@ -177,6 +183,9 @@ Two more rules hold a finding at `Low`:
 - **Quotes.** Terms inside quotation marks ("…", “…”, «…», 「…」) do not
   count; if the category fires only with them, the finding is `Low`, with
   `quoted`.
+
+**Chinese** in traditional characters is folded to simplified before
+matching, so one list covers both.
 
 **Negation.** A signal term right after a negation ("not", "no", "без",
 "不", within three words, inside the clause) does not count. Words such as
@@ -200,27 +209,29 @@ prints the rates and every miss.
 
 | Corpus | Entries | Found (any level) | Medium or high | Honest at medium or high |
 |---|---|---|---|---|
-| `tests/build/`: scams and hard honest texts in five languages, 100 + 100 per language, used to build the rules | 500 + 500 | 95.8% | 71.0% | 0 of 500 |
-| `tests/setaside/`: written before the rules and kept out of their making, 40 + 40 per language | 200 + 200 | 91.0% | 72.0% | 3 of 200 (1.5%) |
-| targa-testdata `profile/scam_profiles.json` + `innocent_profiles.json` (through `find_fields`) | 280 + 287 | 96.8% | 87.1% | 1 of 287 |
-| targa-testdata `profile/scam_profiles_2.json` + `innocent_profiles_2.json` | 120 + 120 | 87.5% | 72.5% | 1 of 120 |
-| targa-testdata `contacts/innocents*.json` and `links/innocent.json`: honest lines full of prices, numbers and addresses | 1,012 | | | 0 of 1,012 |
+| `tests/build/`: scams and hard honest texts in five languages, 100 + 100 per language, used to build the rules | 500 + 500 | 93.8% | 65.8% | 3 of 500 (0.6%) |
+| `tests/setaside/`: written before the rules, 40 + 40 per language | 200 + 200 | 88.5% | 72.0% | 2 of 200 (1.0%) |
+| targa-testdata `profile/scam_profiles.json` + `innocent_profiles.json` (through `find_fields`) | 280 + 287 | 95.7% | 85.7% | 0 of 287 |
+| targa-testdata `profile/scam_profiles_2.json` + `innocent_profiles_2.json` | 120 + 120 | 85.8% | 69.2% | 1 of 120 |
+| targa-testdata `contacts/innocents*.json` and `links/innocent.json`: honest lines full of prices, numbers and addresses | 1,012 | | | 2 of 1,012 |
+| A third set from another writer (600 scam messages and 600 honest ones in five languages, written without sight of the rules), split by id into two halves; the rules were tuned on both, one after the other | 300 + 300 per half | | 74.3% and 76.7% | 1.7% and 1.3% |
 
 "Found" counts a finding of any confidence that is not held as a quote or a
-warning. Read the figures with care: every corpus but the set-aside one was
-used while writing the rules, so they show that nothing regressed, not how
-the crate does on new text. The set-aside split is the honest estimate. It
-was measured once, after the rules were done, and the rules were not
-changed after it: 91.0% of its scams were found (86.0% in the expected
-category), and 3 of its 200 honest texts gave a finding at medium, above
-the 1% the other corpora keep. Expect about that on text of your own, and
-put `Medium` findings in front of a person rather than acting on them
-alone. `cargo test` fails if more than 1% of the honest entries of a
-building corpus gives a finding at medium or high.
+warning. Read the figures with care: every corpus here was used while
+writing the rules, so they show that nothing regressed, not how the crate
+does on new text. The set-aside split was measured once when the first
+rules were done (91.0% found, 72.0% at medium or high, 3 of 200 honest);
+in 0.2 its honest alarms were read to find words that are too common, so it
+is no longer untouched. The best estimate is the third set, measured
+before each half was tuned on: after tuning on the first half, the
+untouched second half gave wording at medium or more for 62.7% of scam
+messages and 1.7% of honest ones; tuning on the second half then moved the
+first half by less than one point. New kinds of wording are the main miss. Expect about that on
+text of your own, and put `Medium` findings in front of a person rather
+than acting on them alone. `cargo test` fails if more than 1% of the honest
+entries of a building corpus gives a finding at medium or high.
 
 ## Limits
-
-Said plainly, this is what it does not catch or gets wrong:
 
 - **Wording only.** A scam that says nothing scammy ("hi, are you there?"),
   or that is all in a picture or a link, is not found. Run the other Targa
