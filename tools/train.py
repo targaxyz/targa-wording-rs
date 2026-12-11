@@ -20,6 +20,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import zlib
 from collections import Counter, defaultdict
 
 import numpy as np
@@ -39,9 +40,9 @@ BITS = 17
 L2 = 3.0            # penalty on the squared weights, per head
 MAX_ITER = 300
 # Probabilities turned into integer thresholds in the model file.
-SCAM_RAISE, CAT_RAISE = 0.80, 0.50
+SCAM_RAISE, CAT_RAISE = 0.85, 0.50
 SCAM_HIGH, CAT_HIGH = 0.95, 0.80
-SCAM_DEMOTE = 0.30
+SCAM_DEMOTE = 0.50
 FOLDS = 5
 # Overrides for experiments (TWM_L2=0.5 ...); the defaults above are the model's.
 for _name in ("BITS", "L2", "SCAM_RAISE", "CAT_RAISE", "SCAM_HIGH", "CAT_HIGH", "SCAM_DEMOTE"):
@@ -201,16 +202,27 @@ def pct(a, n):
     return f"{100 * a / n:.1f}%" if n else "-"
 
 
+def group(row, sizes):
+    """The CV group of an example: its source file. A file of more than
+    1,000 examples (the training corpus) is cut into FOLDS groups by a
+    CRC-32 of the id, so that no fold holds all of one kind of example."""
+    if sizes[row["source"]] > 1000:
+        return f"{row['source']}#{zlib.crc32(row['id'].encode()) % FOLDS}"
+    return row["source"]
+
+
 def folds(rows):
-    """Sources to folds: largest first, each to the smallest fold."""
+    """Groups to folds: largest first, each to the smallest fold."""
     sizes = Counter(r["source"] for r in rows)
+    groups = [group(r, sizes) for r in rows]
+    gsizes = Counter(groups)
     load_ = [0] * FOLDS
     fold_of = {}
-    for source, n in sorted(sizes.items(), key=lambda kv: (-kv[1], kv[0])):
+    for g, n in sorted(gsizes.items(), key=lambda kv: (-kv[1], kv[0])):
         k = min(range(FOLDS), key=lambda i: (load_[i], i))
-        fold_of[source] = k
+        fold_of[g] = k
         load_[k] += n
-    return [fold_of[r["source"]] for r in rows]
+    return [fold_of[g] for g in groups]
 
 
 def cv(data):

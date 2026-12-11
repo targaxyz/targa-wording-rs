@@ -9,7 +9,7 @@ All notable changes to this crate are documented here. The format is based on
 ### Added
 
 - A trained model (`data/model-v1.bin`, 1.4 MB, embedded and checked by
-  checksum). It is a linear model over hashed character n-grams, words,
+  checksum; trained on 19,819 synthetic texts). It is a linear model over hashed character n-grams, words,
   word pairs and rule families, with int8 weights and 11 heads (scam and
   the ten categories). It raises `Low` to `Medium` when it is confident and
   a signal of the category fired, raises `Medium` to `High` when it is very

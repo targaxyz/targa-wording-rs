@@ -62,7 +62,7 @@ The rule is the same for each category:
 
 - **Raise Low to Medium.** The model can raise a `Low` finding, or a
   category that found nothing, to `Medium`. This needs all of:
-  - the scam head at or above its `raise` threshold (probability 0.80);
+  - the scam head at or above its `raise` threshold (probability 0.85);
   - the category head at or above its own (0.50);
   - at least one signal family of that category found outside quotation
     marks.
@@ -72,7 +72,7 @@ The rule is the same for each category:
 - **Raise Medium to High.** Both heads must reach their `high` thresholds
   (0.95 and 0.80).
 - **Lower Medium to Low.** This happens when the scam head is below its
-  `demote` threshold (0.30), except on inputs of eight words or fewer, which
+  `demote` threshold (0.50), except on inputs of eight words or fewer, which
   are too short to judge.
 - **Left as the rules made them.** Text that warns against scams, and quoted
   wording.
@@ -120,71 +120,89 @@ numbers, example domains, and demo handles.
 
 | Source | Messages, scam / honest | Profiles, scam / honest |
 |---|---|---|
+| A training corpus from one writer, five languages, weighted toward romance and account sales (about 10% of its Chinese is traditional) | 5,000 / 5,000 | 1,500 / 1,500 |
 | `tests/build/` (the rules' building corpus) | 405 / 452 | 95 / 48 |
 | `tests/setaside/` | 160 / 180 | 40 / 20 |
 | `tests/profiles/` (from targa-testdata) | – | 400 / 407 |
 | `tests/honest/` (honest lines of targa-testdata: prices, numbers, links) | 0 / 1,012 | – |
 | A second writer's set (v2), five languages | 600 / 600 | 300 / 300 |
 | A third writer's set (v3), five languages | 600 / 600 | 300 / 300 |
-| **Total: 6,819** | 1,765 / 2,844 | 1,135 / 1,075 |
+| **Total: 19,819** | 6,765 / 7,844 | 2,635 / 2,575 |
 
-- **Languages:** English 2,268, Chinese 1,156, Russian 1,149, Spanish 1,123,
-  Portuguese 1,123.
+- **Languages:** English 6,168, Chinese 3,430, Russian 3,423, Spanish 3,399,
+  Portuguese 3,399.
 - **Labels:** scam or honest, and for scams one of the ten categories.
+- **Wallets:** wallet addresses in the data have valid checksums.
 
 ## Measured
 
 Figures are wording at `Medium` or more, with the rules alone shown as
 "rules → model".
 
-### Five folds, grouped by source file
+### Five folds, grouped by source
 
-No file is ever split across training and checking.
+The checking data is everything but v3: 18,019 texts. A source file is
+never split across training and checking, with one exception. Files of
+more than 1,000 texts (the training corpus) are cut into five groups by a
+CRC-32 of the id, so that no fold lacks a whole kind of text. These folds
+chose the settings: 2^17 buckets, penalty 3.0, and the thresholds above.
 
 | | Scam at medium+ | Honest at medium+ |
 |---|---|---|
-| Messages | 69.0% → 76.7% | 1.1% → 1.2% |
-| Profiles | 67.2% → 75.9% | 0.9% → 1.6% |
+| Messages | 41.7% → 64.5% | 3.0% → 2.8% |
+| Profiles | 44.8% → 70.4% | 3.0% → 1.8% |
+
+The training corpus is harder than the other sets: the rules alone find
+only 42% of its scam messages.
 
 - **By language, messages (scam / honest):**
-  - en 75.8% / 1.0%
-  - es 77.9% / 0.7%
-  - pt 79.8% / 1.2%
-  - ru 77.7% / 1.4%
-  - zh 72.9% / 2.3%
+  - en 66.6% / 2.1%
+  - es 64.5% / 2.4%
+  - pt 63.0% / 3.7%
+  - ru 63.0% / 3.3%
+  - zh 64.0% / 3.1%
 - **By category, messages:**
-  - phishing 92%, giveaway 87%, impersonation 83%
-  - job 80%, extortion 77%
-  - adult 75%, marketplace 72%, account_sale 72%
-  - investment 70%, romance 59%
+  - phishing 79%, giveaway 78%, account_sale 74%, job 72%
+  - extortion 62%, impersonation 63%, adult 61%, marketplace 64%
+  - investment 57%, romance 39%
 
 ### Unseen writer
 
-Trained on everything but v3, checked on v3.
+Trained on everything but v3, checked once on v3 with the final settings.
 
 | | Scam at medium+ | Honest at medium+ |
 |---|---|---|
-| Messages | 59.2% → 72.5% | 2.5% → 2.0% |
-| Profiles | 63.7% → 73.3% | 2.3% → 2.0% |
+| Messages | 59.2% → 82.5% | 2.5% → 2.8% |
+| Profiles | 63.7% → 81.0% | 2.3% → 0.3% |
 
-Through the targa bundle, v3 gives:
-
-- **Messages:** wording or a payment detail at medium or more for 75.8% of
-  scam messages.
-- **Profiles:** risk medium or more for 75.3% of scam profiles and 4.0% of
-  honest ones. The other profile rules add the honest alarms.
-
-The weakest areas are Russian (64% of scam messages) and the romance,
-account_sale and marketplace categories.
+- **By language, messages (scam / honest):**
+  - en 84.5% / 2.5%
+  - es 88.0% / 2.0%
+  - pt 81.0% / 2.0%
+  - ru 75.0% / 4.0%
+  - zh 82.0% / 4.0%
+- **By category, messages:**
+  - account_sale 50/60, adult 56/60, extortion 45/60, giveaway 57/60
+  - impersonation 49/60, investment 50/60, job 50/60
+  - marketplace 44/60, phishing 56/60, romance 38/60
+- **Through the targa bundle:**
+  - Messages: wording or a payment detail at medium or more for 86.0% of
+    scam messages and 2.8% of honest ones.
+  - Profiles: risk medium or more for 81.0% of scam profiles and 0.3% of
+    honest ones.
+- **Without the training corpus** (the first model, trained on 6,819
+  texts): messages 72.5% / 2.0%, profiles 73.3% / 2.0%. Through the bundle,
+  scam messages 75.8%, and scam profile risk 75.3% / 4.0% honest.
 
 ### The shipped model
 
-It is trained on all the data above, so the corpora in `tests/` are training
-data. Their rates in `cargo test` show fit, not accuracy.
+It is trained on all the data above, v3 included, so the corpora in
+`tests/` are training data. Their rates in `cargo test` show fit, not
+accuracy.
 
 ## Limits and intended use
 
-- **Few examples.** The model has seen 6,819 examples from three writers. It
+- **Few writers.** The model has seen 19,819 examples from four writers. It
   learns their style as well as the scams'. On text unlike its training data
   it helps less, and the unseen-writer check shows by how much.
 - **It can be wrong both ways.** It lowers some honest alarms and raises some

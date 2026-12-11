@@ -240,10 +240,12 @@ model:
 
 | Check | Scam messages | Honest messages | Scam profiles | Honest profiles |
 |---|---|---|---|---|
-| Five folds, grouped by file (6,819 texts) | 69.0% → 76.7% | 1.1% → 1.2% | 67.2% → 75.9% | 0.9% → 1.6% |
-| Unseen writer (600 + 600 messages, 300 + 300 profiles) | 59.2% → 72.5% | 2.5% → 2.0% | 63.7% → 73.3% | 2.3% → 2.0% |
+| Five folds, grouped by source, without v3 (18,019 texts) | 41.7% → 64.5% | 3.0% → 2.8% | 44.8% → 70.4% | 3.0% → 1.8% |
+| Unseen writer, v3 (600 + 600 messages, 300 + 300 profiles) | 59.2% → 82.5% | 2.5% → 2.8% | 63.7% → 81.0% | 2.3% → 0.3% |
 
-Expect about the unseen-writer figures on text of your own. Put `Medium`
+The folds are harder than the other checks because most of their texts
+come from a training corpus written to be difficult. Expect about the
+unseen-writer figures on text of your own. Put `Medium`
 findings in front of a person rather than acting on them alone. `cargo
 test` fails if more than 1% of the honest entries of a corpus gives a
 finding at medium or high.
